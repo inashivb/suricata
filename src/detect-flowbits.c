@@ -668,18 +668,19 @@ static int CreateGraphFromSignatures(void *graph, const DetectEngineCtx *de_ctx)
  * it for dependencies that cannot be met at runtime.
  *
  * \param de_ctx detection engine context with the loaded signatures
+ * \param strict true if strict parsing is enabled for flowbits
  *
  * \retval 0 if no issues were found
  * \retval -1 on error
  */
-static int DetectFlowbitsCheckDependencies(const DetectEngineCtx *de_ctx)
+static int DetectFlowbitsCheckDependencies(const DetectEngineCtx *de_ctx, const bool strict)
 {
     void *graph = SCCreateDirectedGraph();
     if (CreateGraphFromSignatures(graph, de_ctx) < 0) {
         SCLogError("Could not create Flowbit Analyzer Graph");
         goto error;
     }
-    if (SCCheckFlowbitDependencies(graph) < 0) {
+    if (SCCheckFlowbitDependencies(graph, strict) < 0) {
         goto error;
     }
 
@@ -687,7 +688,11 @@ static int DetectFlowbitsCheckDependencies(const DetectEngineCtx *de_ctx)
     return 0;
 
 error:
-    SCLogError("Error resolving flowbit dependencies");
+    if (strict) {
+        SCLogError("Error resolving flowbit dependencies");
+    } else {
+        SCLogWarning("Error resolving flowbit dependencies");
+    }
     SCFreeDirectedGraph(graph);
     return -1;
 }
@@ -722,8 +727,13 @@ int DetectFlowbitsAnalyze(DetectEngineCtx *de_ctx)
         }
     }
 
-    /* check for flowbit dependencies that cannot be met at runtime */
-    (void)DetectFlowbitsCheckDependencies(de_ctx);
+    /* check for flowbit dependencies that cannot be met at runtime; only
+     * fatal if strict parsing was requested for flowbits */
+    const bool strict = SigMatchStrictEnabled(DETECT_FLOWBITS);
+    if (DetectFlowbitsCheckDependencies(de_ctx, strict) < 0 && strict) {
+        FBAnalyzerFree(&fba);
+        return -1;
+    }
 
     /* walk array to see if all bits make sense */
     for (uint32_t i = 0; i < array_size; i++) {

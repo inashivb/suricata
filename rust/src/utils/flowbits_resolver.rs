@@ -164,7 +164,7 @@ fn add_edge(fss: &mut FlowbitSidStore, from_idx: NodeIndex, to_idx: NodeIndex) -
     return 0;
 }
 
-fn check_cycle_update_graph(graph: &mut StableDiGraph<SCGNode, ()>) -> i8 {
+fn check_cycle_update_graph(graph: &mut StableDiGraph<SCGNode, ()>, strict: bool) -> i8 {
     /* Signatures that can match are those reachable from the ones that
      * check no flowbit */
     let mut pending: HashMap<NodeIndex, usize> = HashMap::new();
@@ -218,10 +218,17 @@ fn check_cycle_update_graph(graph: &mut StableDiGraph<SCGNode, ()>) -> i8 {
     }
 
     for sid in &cyclic {
-        SCLogError!(
-            "rule sid:{} will never match: unsatisfiable cyclic flowbit dependency",
-            sid
-        );
+        if strict {
+            SCLogError!(
+                "rule sid:{} will never match: unsatisfiable cyclic flowbit dependency",
+                sid
+            );
+        } else {
+            SCLogWarning!(
+                "rule sid:{} will never match: unsatisfiable cyclic flowbit dependency",
+                sid
+            );
+        }
     }
     for sid in &dependent {
         SCLogWarning!(
@@ -239,11 +246,11 @@ fn check_cycle_update_graph(graph: &mut StableDiGraph<SCGNode, ()>) -> i8 {
 
 /// Check the graph for flowbit dependencies that cannot be met at runtime
 #[no_mangle]
-pub unsafe extern "C" fn SCCheckFlowbitDependencies(fss_void: *mut c_void) -> i8 {
+pub unsafe extern "C" fn SCCheckFlowbitDependencies(fss_void: *mut c_void, strict: bool) -> i8 {
     SCLogDebug!("Checking flowbit dependencies");
     let fss = &mut *(fss_void as *mut FlowbitSidStore);
 
-    if check_cycle_update_graph(&mut fss.graph) == -1 {
+    if check_cycle_update_graph(&mut fss.graph, strict) == -1 {
         SCLogDebug!("Couldn't do anything to fix the graph. Retreating..");
         return -1;
     }
